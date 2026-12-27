@@ -5,6 +5,7 @@ package stack
 import (
 	"errors"
 	"os"
+	"syscall"
 )
 
 func readStateFile(path string) ([]byte, error) {
@@ -25,5 +26,14 @@ func syncDirectory(path string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(f.Sync(), f.Close())
+	return errors.Join(syncFile(f), f.Close())
+}
+
+// fsyncFile flushes f with plain fsync(2), without the stronger sync that
+// os.File.Sync may issue on some systems (F_FULLFSYNC on darwin).
+func fsyncFile(f *os.File) error {
+	if err := syscall.Fsync(int(f.Fd())); err != nil {
+		return &os.PathError{Op: "fsync", Path: f.Name(), Err: err}
+	}
+	return nil
 }

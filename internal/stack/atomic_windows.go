@@ -30,6 +30,19 @@ func readStateFile(path string) ([]byte, error) {
 	return data, errors.Join(err, f.Close())
 }
 
+// fullSyncUnsupported reports whether a failed flush should be retried with a
+// plain sync. Windows flushes with FlushFileBuffers, so there is no stronger
+// sync to fall back from.
+func fullSyncUnsupported(error) bool {
+	return false
+}
+
+// fsyncFile is never reached on Windows: os.File.Sync already uses
+// FlushFileBuffers and fullSyncUnsupported reports false.
+func fsyncFile(f *os.File) error {
+	return f.Sync()
+}
+
 func publishFile(temp, path string, replace bool) error {
 	from, err := windowsFilePath(temp)
 	if err != nil {

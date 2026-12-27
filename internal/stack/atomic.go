@@ -21,6 +21,26 @@ func WriteAtomic(path string, data []byte) error {
 	return writeFileAtomic(path, data, 0644, true)
 }
 
+// syncFile flushes f to storage. When the filesystem cannot do the full sync
+// that os.File.Sync asks for, and the platform reports that case through
+// fullSyncUnsupported, plain fsync(2) is used instead.
+func syncFile(f *os.File) error {
+	return syncFileWith(f, func(f *os.File) error { return f.Sync() }, fsyncFile, fullSyncUnsupported)
+}
+
+// syncFileWith is syncFile with the two sync calls and the fallback check
+// passed in, so tests can exercise the fallback on every platform.
+func syncFileWith(f *os.File, fullSync, plainSync func(*os.File) error, unsupported func(error) bool) error {
+	err := fullSync(f)
+	if err == nil || !unsupported(err) {
+		return err
+	}
+	if fallbackErr := plainSync(f); fallbackErr != nil {
+		return errors.Join(err, fallbackErr)
+	}
+	return nil
+}
+
 // writeFileAtomic publishes a fully written sibling of path. When replace is
 // false, an existing destination is never overwritten, even on a racing create.
 func writeFileAtomic(path string, data []byte, mode os.FileMode, replace bool) (err error) {
@@ -58,7 +78,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode, replace bool) (
 	if _, err := f.Write(data); err != nil {
 		return err
 	}
-	if err := f.Sync(); err != nil {
+	if err := syncFile(f); err != nil {
 		return err
 	}
 	closed = true
